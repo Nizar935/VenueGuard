@@ -42,6 +42,9 @@ build/
 # Private photographs and generated biometric data
 /data/input/
 /data/enrollment/
+/data/Enrollment/
+/data/evaluation/
+/data/logs/
 /data/output/
 
 # Large neural-network model files

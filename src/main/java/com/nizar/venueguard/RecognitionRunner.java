@@ -109,11 +109,7 @@ public final class RecognitionRunner {
 
         System.out.println(
                 "Decision: "
-                        + (
-                        result.recognized()
-                                ? "RECOGNIZED"
-                                : "UNKNOWN"
-                )
+                        + result.outcome()
         );
 
         System.out.printf(

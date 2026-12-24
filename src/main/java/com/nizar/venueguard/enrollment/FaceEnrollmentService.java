@@ -1,13 +1,7 @@
 package com.nizar.venueguard.enrollment;
 
-import com.nizar.venueguard.vision.FaceCropper;
-import com.nizar.venueguard.vision.FaceDetection;
-import com.nizar.venueguard.vision.FaceEmbedding;
-import com.nizar.venueguard.vision.FaceQualityAnalyzer;
-import com.nizar.venueguard.vision.FaceQualityReport;
+import com.nizar.venueguard.vision.FaceExtractor;
 import com.nizar.venueguard.vision.ImageLoader;
-import com.nizar.venueguard.vision.ImagePreprocessor;
-import com.nizar.venueguard.vision.PreparedImage;
 import com.nizar.venueguard.vision.SFaceEmbedder;
 import com.nizar.venueguard.vision.YuNetFaceDetector;
 import org.bytedeco.opencv.opencv_core.Mat;
@@ -24,307 +18,92 @@ import java.util.stream.Stream;
 
 public final class FaceEnrollmentService {
 
-    private static final double FACE_CROP_MARGIN = 0.15;
-
-    private final ImagePreprocessor preprocessor;
-    private final YuNetFaceDetector detector;
-    private final SFaceEmbedder embedder;
-    private final FaceQualityAnalyzer qualityAnalyzer;
+    private final FaceExtractor extractor;
 
     public FaceEnrollmentService(
             int maximumImageDimension,
             YuNetFaceDetector detector,
             SFaceEmbedder embedder
     ) {
-        if (maximumImageDimension <= 0) {
-            throw new IllegalArgumentException(
-                    "Maximum image dimension must be positive"
-            );
-        }
-
-        this.detector = Objects.requireNonNull(
-                detector,
-                "Face detector cannot be null"
-        );
-
-        this.embedder = Objects.requireNonNull(
-                embedder,
-                "Face embedder cannot be null"
-        );
-
-        preprocessor =
-                new ImagePreprocessor(
-                        maximumImageDimension
-                );
-
-        qualityAnalyzer =
-                new FaceQualityAnalyzer();
+        this(new FaceExtractor(maximumImageDimension, detector, embedder));
     }
 
-    public EnrollmentReport enroll(
-            Path personDirectory
-    ) throws IOException {
-        Objects.requireNonNull(
-                personDirectory,
-                "Person directory cannot be null"
-        );
+    public FaceEnrollmentService(FaceExtractor extractor) {
+        this.extractor = Objects.requireNonNull(extractor, "Extractor cannot be null");
+    }
 
-        Path absoluteDirectory =
-                personDirectory.toAbsolutePath().normalize();
+    /** Enrols a folder of photographs; the folder name is the person's name. */
+    public EnrollmentReport enroll(Path personDirectory) throws IOException {
+        Objects.requireNonNull(personDirectory, "Person directory cannot be null");
 
-        if (!Files.isDirectory(absoluteDirectory)) {
+        Path directory = personDirectory.toAbsolutePath().normalize();
+
+        if (!Files.isDirectory(directory)) {
             throw new IllegalArgumentException(
-                    "Enrollment directory does not exist: "
-                            + absoluteDirectory
-            );
+                    "Enrollment directory does not exist: " + directory);
         }
 
-        Path directoryName =
-                absoluteDirectory.getFileName();
-
-        if (directoryName == null) {
+        if (directory.getFileName() == null) {
             throw new IllegalArgumentException(
-                    "Could not determine the person's name "
-                            + "from the directory"
-            );
+                    "Could not determine the person's name from the directory");
         }
 
-        String personName =
-                directoryName.toString();
+        return enroll(directory.getFileName().toString(), findImageFiles(directory));
+    }
 
-        List<Path> imagePaths =
-                findImageFiles(absoluteDirectory);
-
+    /** Enrols the given photographs without copying or keeping them. */
+    public EnrollmentReport enroll(String personName, List<Path> imagePaths) {
         if (imagePaths.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "No supported photographs were found in: "
-                            + absoluteDirectory
-            );
+            throw new IllegalArgumentException("No supported photographs were found");
         }
 
-        List<FaceTemplate> acceptedTemplates =
-                new ArrayList<>();
-
-        List<RejectedEnrollmentImage> rejectedImages =
-                new ArrayList<>();
+        List<FaceTemplate> accepted = new ArrayList<>();
+        List<RejectedEnrollmentImage> rejected = new ArrayList<>();
 
         for (Path imagePath : imagePaths) {
-            ImageProcessingResult result;
+            try (Mat image = ImageLoader.loadColour(imagePath)) {
+                accepted.add(new FaceTemplate(
+                        imagePath,
+                        extractor.embed(image, extractor.detectSingle(image))
+                ));
+            } catch (RuntimeException exception) {
+                String reason = exception.getMessage();
 
-            try {
-                result = processImage(imagePath);
-            } catch (IOException | RuntimeException exception) {
-                String message = exception.getMessage();
-
-                if (message == null || message.isBlank()) {
-                    message =
-                            exception.getClass().getSimpleName();
-                }
-
-                result = ImageProcessingResult.rejected(
-                        "Could not process image: " + message
-                );
-            }
-
-            if (result.wasAccepted()) {
-                acceptedTemplates.add(
-                        result.template()
-                );
-            } else {
-                rejectedImages.add(
-                        new RejectedEnrollmentImage(
-                                imagePath,
-                                result.rejectionReason()
-                        )
-                );
+                rejected.add(new RejectedEnrollmentImage(
+                        imagePath,
+                        reason == null || reason.isBlank()
+                                ? exception.getClass().getSimpleName()
+                                : reason
+                ));
             }
         }
 
-        if (acceptedTemplates.isEmpty()) {
+        if (accepted.isEmpty()) {
             throw new IllegalStateException(
-                    "Enrollment failed because none of the "
-                            + imagePaths.size()
-                            + " photographs passed validation"
-            );
+                    "None of the " + imagePaths.size() + " photographs could be used. First problem: "
+                            + rejected.get(0).reason());
         }
 
-        EnrollmentProfile profile =
-                new EnrollmentProfile(
-                        personName,
-                        acceptedTemplates
-                );
-
-        return new EnrollmentReport(
-                profile,
-                rejectedImages
-        );
+        return new EnrollmentReport(new EnrollmentProfile(personName, accepted), rejected);
     }
 
-    private ImageProcessingResult processImage(
-            Path imagePath
-    ) throws IOException {
-        try (
-                Mat original =
-                        ImageLoader.loadColour(imagePath);
-
-                PreparedImage prepared =
-                        preprocessor.preprocess(original)
-        ) {
-            List<FaceDetection> detections =
-                    detector.detect(
-                            prepared.colour()
-                    );
-
-            if (detections.isEmpty()) {
-                return ImageProcessingResult.rejected(
-                        "No face was detected"
-                );
-            }
-
-            if (detections.size() > 1) {
-                return ImageProcessingResult.rejected(
-                        "Expected one face but detected "
-                                + detections.size()
-                );
-            }
-
-            float originalScale =
-                    (float) (
-                            1.0
-                                    / prepared.scaleFactor()
-                    );
-
-            FaceDetection originalDetection =
-                    detections
-                            .get(0)
-                            .scaledBy(originalScale);
-
-            try (
-                    Mat faceCrop =
-                            FaceCropper.crop(
-                                    original,
-                                    originalDetection,
-                                    FACE_CROP_MARGIN
-                            )
-            ) {
-                FaceQualityReport qualityReport =
-                        qualityAnalyzer.analyse(
-                                faceCrop
-                        );
-
-                if (!qualityReport.accepted()) {
-                    String reason =
-                            String.join(
-                                    "; ",
-                                    qualityReport.problems()
-                            );
-
-                    if (reason.isBlank()) {
-                        reason =
-                                "The face failed quality checks";
-                    }
-
-                    return ImageProcessingResult.rejected(
-                            reason
-                    );
-                }
-
-                try (
-                        Mat detectionRow =
-                                originalDetection.toOpenCvRow();
-
-                        FaceEmbedding embedding =
-                                embedder.createEmbedding(
-                                        original,
-                                        detectionRow
-                                )
-                ) {
-                    FaceTemplate template =
-                            new FaceTemplate(
-                                    imagePath,
-                                    embedding.copyValues()
-                            );
-
-                    return ImageProcessingResult.accepted(
-                            template
-                    );
-                }
-            }
-        }
-    }
-
-    private static List<Path> findImageFiles(
-            Path directory
-    ) throws IOException {
-        try (
-                Stream<Path> files =
-                        Files.list(directory)
-        ) {
+    public static List<Path> findImageFiles(Path directory) throws IOException {
+        try (Stream<Path> files = Files.list(directory)) {
             return files
                     .filter(Files::isRegularFile)
-                    .filter(
-                            FaceEnrollmentService
-                                    ::isSupportedImage
-                    )
-                    .sorted(
-                            Comparator.comparing(
-                                    (Path path) -> path
-                                            .getFileName()
-                                            .toString()
-                                            .toLowerCase(
-                                                    Locale.ROOT
-                                            )
-                            )
-                    )
+                    .filter(FaceEnrollmentService::isSupportedImage)
+                    .sorted(Comparator.comparing(
+                            (Path path) -> path.getFileName().toString().toLowerCase(Locale.ROOT)))
                     .toList();
         }
     }
 
-    private static boolean isSupportedImage(
-            Path path
-    ) {
-        String filename =
-                path.getFileName()
-                        .toString()
-                        .toLowerCase(Locale.ROOT);
+    private static boolean isSupportedImage(Path path) {
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
 
-        return filename.endsWith(".jpg")
-                || filename.endsWith(".jpeg")
-                || filename.endsWith(".png")
-                || filename.endsWith(".bmp");
-    }
-
-    private record ImageProcessingResult(
-            FaceTemplate template,
-            String rejectionReason
-    ) {
-
-        private static ImageProcessingResult accepted(
-                FaceTemplate template
-        ) {
-            return new ImageProcessingResult(
-                    Objects.requireNonNull(
-                            template,
-                            "Accepted template cannot be null"
-                    ),
-                    null
-            );
-        }
-
-        private static ImageProcessingResult rejected(
-                String reason
-        ) {
-            return new ImageProcessingResult(
-                    null,
-                    Objects.requireNonNull(
-                            reason,
-                            "Rejection reason cannot be null"
-                    )
-            );
-        }
-
-        private boolean wasAccepted() {
-            return template != null;
-        }
+        return name.endsWith(".jpg")
+                || name.endsWith(".jpeg")
+                || name.endsWith(".png")
+                || name.endsWith(".bmp");
     }
 }

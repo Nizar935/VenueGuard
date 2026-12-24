@@ -85,9 +85,7 @@ public final class RecognitionHistoryRunner {
 
         for (StoredRecognitionEvent event : events) {
             String decision =
-                    event.recognized()
-                            ? "RECOGNIZED"
-                            : "UNKNOWN";
+                    event.outcome().name();
 
             String similarity =
                     event.similarity() == null
@@ -112,4 +110,4 @@ public final class RecognitionHistoryRunner {
             );
         }
     }
-}
+}

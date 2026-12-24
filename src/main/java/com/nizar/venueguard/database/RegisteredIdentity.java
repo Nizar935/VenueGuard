@@ -4,13 +4,16 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Objects;
 
+/** @param consentAtUtc null until consent has been recorded */
 public record RegisteredIdentity(
         long identityId,
         String personName,
         Path profilePath,
         boolean enabled,
         Instant registeredAtUtc,
-        Instant updatedAtUtc
+        Instant updatedAtUtc,
+        Instant consentAtUtc,
+        String consentRecordedBy
 ) {
 
     public RegisteredIdentity {
@@ -67,5 +70,9 @@ public record RegisteredIdentity(
                     "Update time cannot precede registration time"
             );
         }
+    }
+
+    public boolean hasConsent() {
+        return consentAtUtc != null;
     }
 }

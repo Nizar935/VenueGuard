@@ -16,6 +16,11 @@ public final class YuNetFaceDetector implements AutoCloseable {
     private static final int INITIAL_INPUT_WIDTH = 320;
     private static final int INITIAL_INPUT_HEIGHT = 320;
 
+    /** Detections the model is less sure about than this are dropped. */
+    private static final float MINIMUM_CONFIDENCE = 0.9f;
+    private static final float OVERLAP_LIMIT = 0.3f;
+    private static final int MAXIMUM_CANDIDATES = 5000;
+
     private final FaceDetectorYN detector;
 
     public YuNetFaceDetector(Path modelPath) {
@@ -43,7 +48,12 @@ public final class YuNetFaceDetector implements AutoCloseable {
             detector = FaceDetectorYN.create(
                     absoluteModelPath.toString(),
                     "",
-                    initialInputSize
+                    initialInputSize,
+                    MINIMUM_CONFIDENCE,
+                    OVERLAP_LIMIT,
+                    MAXIMUM_CANDIDATES,
+                    0,
+                    0
             );
         }
 

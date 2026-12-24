@@ -1,7 +1,10 @@
 package com.nizar.venueguard.enrollment;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
+import com.nizar.venueguard.security.MasterKey;
+import com.nizar.venueguard.security.ProfileCipher;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -9,7 +12,6 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -21,6 +23,35 @@ public final class EnrollmentProfileStore {
 
     private static final int EMBEDDING_DIMENSIONS = 128;
     private static final int MAXIMUM_TEMPLATE_COUNT = 1_000;
+
+    private final ProfileCipher cipher;
+
+    /** Uses the master key in the user's home folder. */
+    public EnrollmentProfileStore() throws IOException {
+        this(new ProfileCipher(MasterKey.loadOrCreate(MasterKey.defaultPath())));
+    }
+
+    public EnrollmentProfileStore(ProfileCipher cipher) {
+        this.cipher =
+                Objects.requireNonNull(
+                        cipher,
+                        "Profile cipher cannot be null"
+                );
+    }
+
+    /**
+     * Encrypts a profile written by an earlier version of VenueGuard.
+     *
+     * @return true if the file was plain and is now encrypted
+     */
+    public boolean encryptIfPlain(Path profilePath) throws IOException {
+        if (ProfileCipher.isEncrypted(Files.readAllBytes(profilePath))) {
+            return false;
+        }
+
+        save(load(profilePath), profilePath);
+        return true;
+    }
 
     public void save(
             EnrollmentProfile profile,
@@ -89,9 +120,11 @@ public final class EnrollmentProfileStore {
         try (
                 DataInputStream input =
                         new DataInputStream(
-                                new BufferedInputStream(
-                                        Files.newInputStream(
-                                                absoluteProfilePath
+                                new ByteArrayInputStream(
+                                        cipher.decryptIfNeeded(
+                                                Files.readAllBytes(
+                                                        absoluteProfilePath
+                                                )
                                         )
                                 )
                         )
@@ -195,23 +228,16 @@ public final class EnrollmentProfileStore {
         }
     }
 
-    private static void writeProfile(
+    private void writeProfile(
             EnrollmentProfile profile,
             Path outputPath
     ) throws IOException {
+        ByteArrayOutputStream plainBytes =
+                new ByteArrayOutputStream();
+
         try (
                 DataOutputStream output =
-                        new DataOutputStream(
-                                new BufferedOutputStream(
-                                        Files.newOutputStream(
-                                                outputPath,
-                                                StandardOpenOption.CREATE,
-                                                StandardOpenOption
-                                                        .TRUNCATE_EXISTING,
-                                                StandardOpenOption.WRITE
-                                        )
-                                )
-                        )
+                        new DataOutputStream(plainBytes)
         ) {
             output.writeInt(FILE_MAGIC);
             output.writeInt(FILE_VERSION);
@@ -263,6 +289,13 @@ public final class EnrollmentProfileStore {
                 }
             }
         }
+
+        Files.write(
+                outputPath,
+                cipher.encrypt(
+                        plainBytes.toByteArray()
+                )
+        );
     }
 
     private static void moveIntoPlace(
@@ -286,4 +319,4 @@ public final class EnrollmentProfileStore {
             );
         }
     }
-}
+}

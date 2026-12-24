@@ -89,7 +89,7 @@ public final class VenueGuard {
             );
 
             try (
-                    Mat rendered = FaceRenderer.render(
+                    Mat rendered = FaceRenderer.renderNumbered(
                             prepared.colour(),
                             detections
                     )

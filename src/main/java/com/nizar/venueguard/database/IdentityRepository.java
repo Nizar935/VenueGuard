@@ -40,7 +40,9 @@ public final class IdentityRepository {
                 profile_path,
                 enabled,
                 registered_at_utc,
-                updated_at_utc
+                updated_at_utc,
+                consent_at_utc,
+                consent_recorded_by
             FROM identities
             """;
 
@@ -292,9 +294,61 @@ public final class IdentityRepository {
         return List.copyOf(identities);
     }
 
+    /** Notes that the person agreed to face recognition, and who recorded it. */
+    public void recordConsent(
+            long identityId,
+            String recordedBy
+    ) throws IOException, SQLException {
+        try (
+                Connection connection =
+                        database.openConnection();
+
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                """
+                                UPDATE identities
+                                SET
+                                    consent_at_utc = ?,
+                                    consent_recorded_by = ?
+                                WHERE identity_id = ?
+                                """
+                        )
+        ) {
+            statement.setString(1, Instant.now().toString());
+            statement.setString(2, recordedBy);
+            statement.setLong(3, identityId);
+
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException(
+                        "No identity exists with ID "
+                                + identityId
+                );
+            }
+        }
+    }
+
+    public void delete(long identityId)
+            throws IOException, SQLException {
+        try (
+                Connection connection =
+                        database.openConnection();
+
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                "DELETE FROM identities WHERE identity_id = ?"
+                        )
+        ) {
+            statement.setLong(1, identityId);
+            statement.executeUpdate();
+        }
+    }
+
     private static RegisteredIdentity readIdentity(
             ResultSet results
     ) throws SQLException {
+        String consentAt =
+                results.getString("consent_at_utc");
+
         return new RegisteredIdentity(
                 results.getLong("identity_id"),
                 results.getString("person_name"),
@@ -313,7 +367,11 @@ public final class IdentityRepository {
                         results.getString(
                                 "updated_at_utc"
                         )
-                )
+                ),
+                consentAt == null
+                        ? null
+                        : Instant.parse(consentAt),
+                results.getString("consent_recorded_by")
         );
     }
 }

@@ -52,6 +52,13 @@ public final class IdentitySetupRunner {
                 registeredIdentity.identityId()
         );
 
+        if (!registeredIdentity.hasConsent()) {
+            System.out.println(
+                    "Consent is not recorded yet. Record it on the People tab "
+                            + "of VenueGuard before this person can be recognised."
+            );
+        }
+
         List<RegisteredIdentity> identities =
                 repository.findAll();
 
@@ -84,4 +91,4 @@ public final class IdentitySetupRunner {
                         + repository.findEnabled().size()
         );
     }
-}
+}

@@ -76,6 +76,44 @@ public record FaceDetection(
         );
     }
 
+    /** How much of the face box lies inside the image, from 0 to 1. */
+    public double visibleFraction(int imageWidth, int imageHeight) {
+        double visibleWidth =
+                Math.min(x + width, imageWidth) - Math.max(x, 0);
+
+        double visibleHeight =
+                Math.min(y + height, imageHeight) - Math.max(y, 0);
+
+        if (visibleWidth <= 0 || visibleHeight <= 0) {
+            return 0;
+        }
+
+        return visibleWidth * visibleHeight
+                / ((double) width * height);
+    }
+
+    /** Intersection over union: 1 for identical boxes, 0 for separate ones. */
+    public double overlapWith(FaceDetection other) {
+        double sharedWidth =
+                Math.min(x + width, other.x + other.width)
+                        - Math.max(x, other.x);
+
+        double sharedHeight =
+                Math.min(y + height, other.y + other.height)
+                        - Math.max(y, other.y);
+
+        if (sharedWidth <= 0 || sharedHeight <= 0) {
+            return 0;
+        }
+
+        double shared = sharedWidth * sharedHeight;
+
+        return shared
+                / ((double) width * height
+                + (double) other.width * other.height
+                - shared);
+    }
+
     /**
      * Converts this detection into the 1 × 15 matrix expected
      * by OpenCV's FaceRecognizerSF.

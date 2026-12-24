@@ -35,6 +35,7 @@ public final class EnabledProfileLoader {
                 );
     }
 
+    /** Loads people who are enabled and whose consent has been recorded. */
     public List<EnrollmentProfile> loadEnabledProfiles()
             throws IOException, SQLException {
         List<RegisteredIdentity> identities =
@@ -44,6 +45,10 @@ public final class EnabledProfileLoader {
                 new ArrayList<>();
 
         for (RegisteredIdentity identity : identities) {
+            if (!identity.hasConsent()) {
+                continue;
+            }
+
             Path profilePath =
                     identity.profilePath();
 
@@ -80,4 +85,4 @@ public final class EnabledProfileLoader {
 
         return List.copyOf(profiles);
     }
-}
+}

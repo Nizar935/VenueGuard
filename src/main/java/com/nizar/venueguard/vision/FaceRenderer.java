@@ -6,10 +6,13 @@ import org.bytedeco.opencv.opencv_core.Rect;
 import org.bytedeco.opencv.opencv_core.Scalar;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import static org.bytedeco.opencv.global.opencv_imgproc.FILLED;
+import static org.bytedeco.opencv.global.opencv_imgproc.FONT_HERSHEY_SIMPLEX;
 import static org.bytedeco.opencv.global.opencv_imgproc.LINE_AA;
+import static org.bytedeco.opencv.global.opencv_imgproc.putText;
 import static org.bytedeco.opencv.global.opencv_imgproc.circle;
 import static org.bytedeco.opencv.global.opencv_imgproc.rectangle;
 
@@ -51,6 +54,78 @@ public final class FaceRenderer {
         } catch (RuntimeException exception) {
             output.close();
             throw exception;
+        }
+    }
+
+    /** Adds "#1  97%" above each face: its number and detection confidence. */
+    public static Mat renderNumbered(
+            Mat source,
+            List<FaceDetection> detections
+    ) {
+        Mat output = render(source, detections);
+
+        for (int index = 0; index < detections.size(); index++) {
+            FaceDetection detection = detections.get(index);
+
+            drawLabel(
+                    output,
+                    detection,
+                    String.format(
+                            Locale.ROOT,
+                            "#%d  %.0f%%",
+                            index + 1,
+                            detection.confidence() * 100
+                    ),
+                    0,
+                    255,
+                    0
+            );
+        }
+
+        return output;
+    }
+
+    /** Draws text just above a face, in a blue-green-red colour. */
+    public static void drawLabel(
+            Mat image,
+            FaceDetection detection,
+            String text,
+            int blue,
+            int green,
+            int red
+    ) {
+        try (
+                Point position = new Point(
+                        Math.max(0, Math.round(detection.x())),
+                        Math.max(25, Math.round(detection.y()) - 10)
+                );
+                Scalar outline = new Scalar(0, 0, 0, 0);
+                Scalar colour = new Scalar(blue, green, red, 0)
+        ) {
+            /* A dark outline keeps the text readable on any background. */
+            putText(
+                    image,
+                    text,
+                    position,
+                    FONT_HERSHEY_SIMPLEX,
+                    0.75,
+                    outline,
+                    6,
+                    LINE_AA,
+                    false
+            );
+
+            putText(
+                    image,
+                    text,
+                    position,
+                    FONT_HERSHEY_SIMPLEX,
+                    0.75,
+                    colour,
+                    2,
+                    LINE_AA,
+                    false
+            );
         }
     }
 

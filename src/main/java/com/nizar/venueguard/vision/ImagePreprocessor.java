@@ -1,8 +1,10 @@
 package com.nizar.venueguard.vision;
 
 import org.bytedeco.opencv.opencv_core.Mat;
+import org.bytedeco.opencv.opencv_core.Scalar;
 import org.bytedeco.opencv.opencv_core.Size;
 
+import static org.bytedeco.opencv.global.opencv_core.mean;
 import static org.bytedeco.opencv.global.opencv_imgproc.COLOR_BGR2GRAY;
 import static org.bytedeco.opencv.global.opencv_imgproc.INTER_AREA;
 import static org.bytedeco.opencv.global.opencv_imgproc.cvtColor;
@@ -11,6 +13,10 @@ import static org.bytedeco.opencv.global.opencv_imgproc.resize;
 public final class ImagePreprocessor {
 
     private static final int MINIMUM_IMAGE_DIMENSION = 100;
+
+    private static final double DARK_LIMIT = 70;
+    private static final double BRIGHT_LIMIT = 200;
+    private static final double TARGET_BRIGHTNESS = 120;
 
     private final int maximumImageDimension;
 
@@ -66,6 +72,8 @@ public final class ImagePreprocessor {
                 source.copyTo(colour);
             }
 
+            normaliseBrightness(colour);
+
             cvtColor(
                     colour,
                     grayscale,
@@ -120,6 +128,41 @@ public final class ImagePreprocessor {
                             + " channels"
             );
         }
+    }
+
+    /**
+     * Brings very dark or very bright images towards a mid level so that faces
+     * are still found. Only the detection copy changes: quality checks and
+     * embeddings always use the original pixels.
+     */
+    private void normaliseBrightness(Mat colour) {
+        double brightness;
+
+        try (Scalar average = mean(colour)) {
+            brightness =
+                    (average.get(0)
+                            + average.get(1)
+                            + average.get(2)) / 3;
+        }
+
+        if (
+                brightness < 1
+                        || (brightness >= DARK_LIMIT
+                        && brightness <= BRIGHT_LIMIT)
+        ) {
+            return;
+        }
+
+        double gain =
+                Math.max(
+                        0.6,
+                        Math.min(
+                                2.5,
+                                TARGET_BRIGHTNESS / brightness
+                        )
+                );
+
+        colour.convertTo(colour, -1, gain, 0);
     }
 
     private void resizeImage(
